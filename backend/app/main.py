@@ -236,7 +236,7 @@ def product_history(
 
 @app.get("/deals", response_model=list[DealItem])
 def deals(
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(20, ge=1, le=1000),
     category: str | None = None,
     db: Session = Depends(get_db),
 ):
