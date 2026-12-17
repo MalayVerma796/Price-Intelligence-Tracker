@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models import PricePoint, Product
 from app.services.deals import get_price_stats, get_top_deals, is_fake_sale
+from app.services.forecast import forecast_price
 
 
 app = FastAPI(title="Price Tracker API")
@@ -64,6 +65,19 @@ class HistoryItem(BaseModel):
     date: date
     price: float
     is_synthetic: bool
+
+
+class ForecastItem(BaseModel):
+    date: date
+    price: float
+
+
+class ForecastResponse(BaseModel):
+    forecast: list[ForecastItem]
+    trend: str
+    expected_change_pct: float
+    confidence: str
+    message: str
 
 
 class DealItem(BaseModel):
@@ -232,6 +246,22 @@ def product_history(
         }
         for point in points
     ]
+
+
+@app.get("/products/{product_id}/forecast", response_model=ForecastResponse)
+def product_forecast(
+    product_id: int,
+    horizon_days: int = Query(7, ge=1, le=30),
+    db: Session = Depends(get_db),
+):
+    """Return a short, explainable trend estimate for a product."""
+    if db.get(Product, product_id) is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    try:
+        return forecast_price(db, product_id, horizon_days=horizon_days)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @app.get("/deals", response_model=list[DealItem])

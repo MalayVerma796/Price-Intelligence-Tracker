@@ -81,3 +81,10 @@ export function fetchProductDetail(productId, signal) {
 export function fetchProductHistory(productId, days = 90, signal) {
   return fetchJson(`/products/${productId}/history?days=${days}`, signal);
 }
+
+/**
+ * Fetch the short-term price forecast for a single product.
+ */
+export function fetchProductForecast(productId, signal) {
+  return fetchJson(`/products/${productId}/forecast`, signal);
+}
