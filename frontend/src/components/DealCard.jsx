@@ -12,6 +12,9 @@ export function DealCard({ deal, onSelect }) {
   const hasDealMetrics = typeof deal.deal_score === 'number';
   const scoreTier = hasDealMetrics ? getScoreTier(deal.deal_score) : 'neutral';
   const hasDiscount = hasDealMetrics && deal.discount_pct > 0;
+  const clampedScore = hasDealMetrics
+    ? Math.max(0, Math.min(100, deal.deal_score))
+    : 0;
 
   return (
     <button
@@ -58,10 +61,15 @@ export function DealCard({ deal, onSelect }) {
         </h3>
 
         <div className="deal-pricing">
-          <div className="deal-price-group">
+          <div className="deal-price-row">
             <span className="deal-price">{formatGBP(deal.current_price)}</span>
             {hasDealMetrics && (
-              <span className="deal-avg">90d avg {formatGBP(deal.avg_90d)}</span>
+              <s
+                className="deal-avg-strike"
+                aria-label={`90-day average ${formatGBP(deal.avg_90d)}`}
+              >
+                {formatGBP(deal.avg_90d)}
+              </s>
             )}
           </div>
 
@@ -81,6 +89,29 @@ export function DealCard({ deal, onSelect }) {
             </span>
           )}
         </div>
+
+        {/* Progress-style bar representing the 0-100 deal score */}
+        {hasDealMetrics && (
+          <div className="score-bar-wrap">
+            <div className="score-bar-meta">
+              <span>Deal score</span>
+              <span>{clampedScore}/100</span>
+            </div>
+            <div
+              className="score-bar-track"
+              role="progressbar"
+              aria-valuenow={clampedScore}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`Deal score ${clampedScore} out of 100`}
+            >
+              <div
+                className={`score-bar-fill score-bar-fill--${scoreTier}`}
+                style={{ width: `${clampedScore}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </button>
   );

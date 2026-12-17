@@ -1,4 +1,4 @@
-/* Global base styles and light theme defaults */
+/* Global base styles driven by theme CSS variables */
 *,
 *::before,
 *::after {
@@ -8,8 +8,8 @@
 :root {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
-  color: #0f172a;
-  background-color: #f8fafc;
+  color: var(--color-text, #0f172a);
+  background-color: var(--color-bg, #f8fafc);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -18,8 +18,9 @@
 body {
   margin: 0;
   min-height: 100dvh;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--color-bg, #f8fafc);
+  color: var(--color-text, #0f172a);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 h1,

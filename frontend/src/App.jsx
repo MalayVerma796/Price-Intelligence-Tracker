@@ -18,6 +18,7 @@ const VIEW_TABS = [
 ];
 
 const PAGE_SIZE = 24;
+const SKELETON_CARD_COUNT = 8;
 
 function App() {
   // Summary stats and category options loaded once on startup
@@ -26,14 +27,16 @@ function App() {
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewError, setOverviewError] = useState('');
 
-  // Active grid tab ("top", "fake", or "all") and pagination
+  // Active grid tab ("top", "fake", or "all") and incremental "Load more" state
   const [activeTab, setActiveTab] = useState('top');
   const [page, setPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
-  // Loaded items for the active tab (deals or paginated catalog products)
+  // Loaded items for the active tab (deals or catalog products)
   const [items, setItems] = useState([]);
   const [totalProducts, setTotalProducts] = useState(0);
   const [listLoading, setListLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [listError, setListError] = useState('');
 
   // Filter bar state
@@ -45,9 +48,17 @@ function App() {
   // Selected product ID for the price history modal (null = closed)
   const [selectedProductId, setSelectedProductId] = useState(null);
 
+  // Theme choice stored in React state only (no localStorage)
+  const [darkMode, setDarkMode] = useState(false);
+
   // Incrementing counters allow clean retry actions for failed requests
   const [overviewReloadKey, setOverviewReloadKey] = useState(0);
   const [listReloadKey, setListReloadKey] = useState(0);
+
+  // Apply the active theme attribute to <html> so CSS variables update everywhere
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+  }, [darkMode]);
 
   // Debounce search text slightly before querying /products on the "All" tab
   useEffect(() => {
@@ -101,7 +112,9 @@ function App() {
 
     async function loadDeals() {
       setListLoading(true);
+      setLoadingMore(false);
       setListError('');
+      setItems([]);
 
       try {
         const data = await fetchDeals(
@@ -125,16 +138,22 @@ function App() {
     return () => controller.abort();
   }, [activeTab, selectedCategory, listReloadKey]);
 
-  // Load paginated catalog items for the "All" tab
+  // Load catalog items for the "All" tab (24 per page, appending on "Load more")
   useEffect(() => {
     if (activeTab !== 'all') {
       return;
     }
 
     const controller = new AbortController();
+    const isFirstPage = page === 1;
 
     async function loadAllProducts() {
-      setListLoading(true);
+      if (isFirstPage) {
+        setListLoading(true);
+        setItems([]);
+      } else {
+        setLoadingMore(true);
+      }
       setListError('');
 
       try {
@@ -147,8 +166,13 @@ function App() {
           },
           controller.signal
         );
-        setItems(data.products || []);
+        const batch = data.products || [];
         setTotalProducts(data.total || 0);
+        setItems((prev) => {
+          if (isFirstPage) return batch;
+          const seen = new Set(prev.map((product) => product.id));
+          return [...prev, ...batch.filter((product) => !seen.has(product.id))];
+        });
       } catch (err) {
         if (err.name !== 'AbortError') {
           setListError(err.message || 'Could not load products.');
@@ -156,6 +180,7 @@ function App() {
       } finally {
         if (!controller.signal.aborted) {
           setListLoading(false);
+          setLoadingMore(false);
         }
       }
     }
@@ -165,35 +190,44 @@ function App() {
     return () => controller.abort();
   }, [activeTab, selectedCategory, debouncedSearch, page, listReloadKey]);
 
-  // Reset pagination whenever the user switches tabs, category, or search text
+  // Reset incremental counts when the user switches tabs, category, or search text
   function handleTabChange(nextTab) {
     if (nextTab === activeTab) return;
     setItems([]);
     setPage(1);
+    setVisibleCount(PAGE_SIZE);
     setActiveTab(nextTab);
   }
 
   function handleCategoryChange(nextCategory) {
     setPage(1);
+    setVisibleCount(PAGE_SIZE);
     setSelectedCategory(nextCategory);
   }
 
   function handleSearchChange(nextSearch) {
     setPage(1);
+    setVisibleCount(PAGE_SIZE);
     setSearchQuery(nextSearch);
   }
 
-  // Compute the visible slice and pagination metadata for the active tab
-  const { displayedItems, totalMatching, totalPages, safePage } = useMemo(() => {
+  function handleClearFilters() {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setSelectedCategory('');
+    setShowFakeSales(true);
+    setPage(1);
+    setVisibleCount(PAGE_SIZE);
+  }
+
+  // Compute the visible slice and total matching count for the active tab
+  const { displayedItems, totalMatching } = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     if (activeTab === 'all') {
-      const pages = Math.max(1, Math.ceil(totalProducts / PAGE_SIZE));
       return {
         displayedItems: items,
         totalMatching: totalProducts,
-        totalPages: pages,
-        safePage: Math.min(page, pages),
       };
     }
 
@@ -211,49 +245,69 @@ function App() {
     });
 
     if (activeTab === 'fake') {
-      const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-      const currentPage = Math.min(page, pages);
-      const start = (currentPage - 1) * PAGE_SIZE;
       return {
-        displayedItems: filtered.slice(start, start + PAGE_SIZE),
+        displayedItems: filtered.slice(0, visibleCount),
         totalMatching: filtered.length,
-        totalPages: pages,
-        safePage: currentPage,
       };
     }
 
     return {
       displayedItems: filtered,
       totalMatching: items.length,
-      totalPages: 1,
-      safePage: 1,
     };
-  }, [activeTab, items, totalProducts, page, searchQuery, showFakeSales]);
+  }, [activeTab, items, totalProducts, visibleCount, searchQuery, showFakeSales]);
 
   const activeTabLabel =
     VIEW_TABS.find((tab) => tab.id === activeTab)?.label || 'Top deals';
 
-  const countLabel = useMemo(() => {
-    if (activeTab === 'top') {
-      return `Showing ${displayedItems.length} of ${totalMatching} loaded`;
+  const countLabel = `Showing ${displayedItems.length} of ${totalMatching}`;
+  const hasMoreItems =
+    activeTab !== 'top' &&
+    totalMatching > PAGE_SIZE &&
+    displayedItems.length < totalMatching;
+
+  function handleLoadMore() {
+    if (activeTab === 'fake') {
+      setVisibleCount((prev) => prev + PAGE_SIZE);
+    } else if (activeTab === 'all') {
+      setPage((prev) => prev + 1);
     }
-    if (totalMatching === 0) {
-      return '0 products';
-    }
-    const start = (safePage - 1) * PAGE_SIZE + 1;
-    const end = start + displayedItems.length - 1;
-    return `Showing ${start}–${end} of ${totalMatching}`;
-  }, [activeTab, displayedItems.length, totalMatching, safePage]);
+  }
+
+  const liveProductCount = stats?.total_products
+    ? stats.total_products.toLocaleString()
+    : '1,000';
 
   return (
     <div className="dashboard">
       <header className="dashboard-header">
-        <div>
+        <div className="header-top">
           <h1 className="dashboard-title">Price Intelligence Tracker</h1>
-          <p className="dashboard-subtitle">
-            Monitor 90-day price history, real discounts, and flagged fake sales.
-          </p>
+          <div className="header-actions">
+            <span className="live-pill">
+              <span className="live-pill-dot" aria-hidden="true" />
+              Live data: {liveProductCount} products
+            </span>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              aria-pressed={darkMode}
+              aria-label={
+                darkMode ? 'Switch to light mode' : 'Switch to dark mode'
+              }
+              onClick={() => setDarkMode((prev) => !prev)}
+            >
+              <span aria-hidden="true">{darkMode ? '☀️' : '🌙'}</span>
+              <span>{darkMode ? 'Light' : 'Dark'}</span>
+            </button>
+          </div>
         </div>
+        <p className="dashboard-subtitle">
+          Monitor 90-day price history, real discounts, and flagged fake sales.
+        </p>
+        <p className="dashboard-explainer">
+          We separate real discounts from fake sales.
+        </p>
       </header>
 
       <main className="dashboard-main">
@@ -314,8 +368,26 @@ function App() {
           </div>
 
           {listLoading && (
-            <div className="state-box" role="status">
-              Loading {activeTabLabel.toLowerCase()}…
+            <div
+              className="deals-grid"
+              aria-label={`Loading ${activeTabLabel.toLowerCase()}`}
+              aria-busy="true"
+            >
+              {Array.from({ length: SKELETON_CARD_COUNT }, (_, idx) => (
+                <div key={idx} className="skeleton-card">
+                  <div className="skeleton skeleton-media" />
+                  <div className="skeleton-card-body">
+                    <div className="skeleton skeleton-line skeleton-line--xs" />
+                    <div className="skeleton skeleton-line skeleton-line--full" />
+                    <div className="skeleton skeleton-line skeleton-line--md" />
+                    <div className="skeleton-card-row">
+                      <div className="skeleton skeleton-line skeleton-line--sm" />
+                      <div className="skeleton skeleton-pill" />
+                    </div>
+                    <div className="skeleton skeleton-bar" />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
@@ -333,9 +405,21 @@ function App() {
           )}
 
           {!listLoading && !listError && displayedItems.length === 0 && (
-            <div className="state-box">
-              No products match your current filters. Try clearing the search box
-              or switching categories.
+            <div className="empty-state">
+              <span className="empty-state-icon" aria-hidden="true">
+                🔍
+              </span>
+              <h3 className="empty-state-title">No matching products</h3>
+              <p className="empty-state-text">
+                No deals match your current search or category selection.
+              </p>
+              <button
+                type="button"
+                className="clear-filters-btn"
+                onClick={handleClearFilters}
+              >
+                Clear filters
+              </button>
             </div>
           )}
 
@@ -351,35 +435,38 @@ function App() {
                 ))}
               </div>
 
-              {totalPages > 1 && (
-                <nav className="pagination" aria-label="Product pagination">
+              {hasMoreItems && (
+                <div className="load-more-wrap">
+                  <span className="load-more-status">{countLabel}</span>
                   <button
                     type="button"
-                    className="pagination-btn"
-                    disabled={safePage <= 1}
-                    onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                    className="load-more-btn"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
                   >
-                    Previous
+                    {loadingMore ? 'Loading more…' : 'Load more'}
                   </button>
-                  <span className="pagination-info">
-                    Page {safePage} of {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    className="pagination-btn"
-                    disabled={safePage >= totalPages}
-                    onClick={() =>
-                      setPage((prev) => Math.min(totalPages, prev + 1))
-                    }
-                  >
-                    Next
-                  </button>
-                </nav>
+                </div>
               )}
             </>
           )}
         </section>
       </main>
+
+      <footer className="dashboard-footer">
+        <p className="footer-text">
+          Built with Python, FastAPI, PostgreSQL, React. Price history is partly
+          simulated; real prices come from scheduled scraping.
+        </p>
+        <a
+          href="https://github.com"
+          target="_blank"
+          rel="noreferrer"
+          className="footer-link"
+        >
+          GitHub ↗
+        </a>
+      </footer>
 
       <ProductModal
         productId={selectedProductId}
