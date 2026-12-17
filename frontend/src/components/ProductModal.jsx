@@ -15,7 +15,12 @@ import {
   fetchProductForecast,
   fetchProductHistory,
 } from '../api';
-import { formatGBP, formatPercent, getScoreTier } from '../format';
+import {
+  formatCategory,
+  formatGBP,
+  formatPercent,
+  getScoreTier,
+} from '../format';
 
 /**
  * Format an ISO date string ("2026-10-05") as a short label like "5 Oct".
@@ -325,7 +330,9 @@ export function ProductModal({ productId, onClose }) {
         <header className="modal-header">
           <div className="modal-title-wrap">
             {detail?.category && (
-              <span className="modal-category">{detail.category}</span>
+              <span className="modal-category">
+                {formatCategory(detail.category)}
+              </span>
             )}
             <h1 id="modal-product-title" className="modal-title">
               {detail ? detail.name : 'Price History'}

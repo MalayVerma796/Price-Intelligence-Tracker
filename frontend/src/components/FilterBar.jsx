@@ -1,3 +1,5 @@
+import { formatCategory } from '../format';
+
 /**
  * Filter bar with name search, category dropdown, and fake-sale visibility toggle.
  */
@@ -40,7 +42,7 @@ export function FilterBar({
           <option value="">All categories</option>
           {categories.map((cat) => (
             <option key={cat.name} value={cat.name}>
-              {cat.name} ({cat.count})
+              {formatCategory(cat.name)} ({cat.count})
             </option>
           ))}
         </select>

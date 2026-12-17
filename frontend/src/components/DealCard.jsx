@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { formatGBP, formatPercent, getScoreTier } from '../format';
+import {
+  formatCategory,
+  formatGBP,
+  formatPercent,
+  getScoreTier,
+} from '../format';
 
 /**
  * Product card shown in the grid.
@@ -53,7 +58,7 @@ export function DealCard({ deal, onSelect }) {
 
       <div className="deal-card-body">
         {deal.category && (
-          <span className="deal-category">{deal.category}</span>
+          <span className="deal-category">{formatCategory(deal.category)}</span>
         )}
 
         <h3 className="deal-name" title={deal.name}>

@@ -33,3 +33,12 @@ export function getScoreTier(score) {
   if (score >= 40) return 'medium';
   return 'low';
 }
+
+/**
+ * Map raw legacy category labels to user-friendly display names.
+ */
+export function formatCategory(category) {
+  if (!category || category === 'Default') return 'Uncategorized';
+  if (category === 'Add a comment') return 'Other';
+  return category;
+}
